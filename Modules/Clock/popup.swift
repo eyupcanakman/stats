@@ -173,6 +173,13 @@ private class CalendarView: NSStackView {
     
     private var grid: NSGridView = NSGridView()
     private var current: NSTextField = NSTextField()
+    private let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
     
     init(_ width: CGFloat, showWeekNumbers: Bool) {
         self.showWeekNumbers = showWeekNumbers
@@ -331,7 +338,7 @@ private class CalendarView: NSStackView {
     
     private func rowItem(_ day: DateComponents) -> NSView {
         if day.year == self.currentYear && day.month == self.currentMonth && day.day == self.currentDay {
-            return self.todayItem()
+            return self.todayItem(day)
         }
         let view = NSTextField()
         let cell = VerticallyCenteredTextFieldCell(textCell: "\(day.day ?? 0)")
@@ -343,7 +350,44 @@ private class CalendarView: NSStackView {
         
         view.widthAnchor.constraint(equalToConstant: self.itemSize.width).isActive = true
         view.heightAnchor.constraint(equalToConstant: self.itemSize.height).isActive = true
+        self.makeCopiable(view, for: day)
         return view
+    }
+    
+    private func makeCopiable(_ view: NSView, for day: DateComponents) {
+        guard let date = Calendar.current.date(from: day) else { return }
+        view.identifier = NSUserInterfaceItemIdentifier(self.dateFormatter.string(from: date))
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 4
+        let click = NSClickGestureRecognizer(target: self, action: #selector(self.copyDate))
+        click.numberOfClicksRequired = 2
+        view.addGestureRecognizer(click)
+    }
+    
+    @objc private func copyDate(_ sender: NSClickGestureRecognizer) {
+        guard let view = sender.view, let value = view.identifier?.rawValue else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        self.flashCopied(view)
+    }
+    
+    private func flashCopied(_ view: NSView) {
+        guard let layer = view.layer else { return }
+        let highlight = NSColor.controlAccentColor.withAlphaComponent(0.35).cgColor
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            layer.backgroundColor = highlight
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak layer] in
+                layer?.backgroundColor = .none
+            }
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "backgroundColor")
+        fade.fromValue = highlight
+        fade.toValue = NSColor.clear.cgColor
+        fade.duration = 0.3
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.backgroundColor = .none
+        layer.add(fade, forKey: "copyFlash")
     }
     
     private func weekNumberHeaderItem() -> NSView {
@@ -395,7 +439,7 @@ private class CalendarView: NSStackView {
         ])
     }
     
-    private func todayItem() -> NSView {
+    private func todayItem(_ day: DateComponents) -> NSView {
         let view = NSView()
         
         let size: CGFloat = 25
@@ -418,6 +462,7 @@ private class CalendarView: NSStackView {
         view.heightAnchor.constraint(equalToConstant: self.itemSize.height).isActive = true
         field.widthAnchor.constraint(equalToConstant: self.itemSize.width).isActive = true
         field.heightAnchor.constraint(equalToConstant: self.itemSize.height).isActive = true
+        self.makeCopiable(field, for: day)
         return view
     }
     
